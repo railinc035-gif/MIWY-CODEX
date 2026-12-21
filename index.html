@@ -26,7 +26,8 @@ button:hover{background:#242424}
 #code,#highlight{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:14px 12px;border:0;font:13px/1.55 Consolas,Monaco,monospace;white-space:pre;tab-size:2}
 #highlight{min-width:100%;overflow:visible;pointer-events:none;color:#fff;z-index:0}
 #code{z-index:1;resize:none;outline:0;background:transparent;color:transparent;-webkit-text-fill-color:transparent;caret-color:#fff;overflow:auto}
-#code::selection{background:#356bb899}
+#code::selection{background:rgba(239,68,68,.35);color:#fff;-webkit-text-fill-color:#fff}
+#code::-moz-selection{background:rgba(239,68,68,.35);color:#fff}
 .preview-pane{display:flex;flex-direction:column;min-width:0}
 .preview-head{height:42px;padding:12px 14px;font-size:13px;letter-spacing:2px;text-transform:uppercase;border-bottom:1px solid #fff}
 #preview{border:0;background:white;width:100%;height:100%;flex:1}
@@ -40,6 +41,9 @@ button:hover{background:#242424}
 .floating-window.open{display:block}
 .window-title{height:42px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 12px;letter-spacing:2px;font-size:14px;cursor:move;touch-action:none}
 .window-title button{border:0;padding:4px 8px;font-size:20px}
+.window-heading{display:flex;align-items:center;gap:8px;min-width:0}
+#newFile{padding:3px 6px;font-size:15px;line-height:1}
+.window-tool-actions{display:flex;align-items:center;gap:8px}
 .explorer{width:340px;height:440px;left:32%;top:19%}
 .window-tools{height:42px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 12px}
 .window-tools button{border:0;padding:6px 5px;font-size:11px}
@@ -73,6 +77,11 @@ button:hover{background:#242424}
 .autocomplete-item strong{display:block;font-weight:600;margin-bottom:3px}
 .autocomplete-item small{display:block;color:#bbb;font-size:11px;line-height:1.4;text-align:left;white-space:normal}
 .autocomplete-item .suggestion-note{color:#e0e0e0;margin-top:4px}
+.autocomplete-example{position:fixed;z-index:46;width:min(320px,calc(100vw - 16px));max-height:240px;overflow:auto;padding:10px;background:#080808;color:#fff;border:1px solid #fff;box-shadow:0 5px 18px #000;font-size:12px}
+.autocomplete-example[hidden]{display:none}
+.autocomplete-example strong{display:block;margin-bottom:7px}
+.autocomplete-example pre{margin:0;color:#e0e0e0;font:12px/1.5 Consolas,Monaco,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.autocomplete-example button{width:100%;margin-top:10px;padding:6px;border:1px solid #777;background:#171717;font-size:11px}
 .context-menu{position:fixed;z-index:120;width:176px;padding:4px;background:#080808;color:#fff;border:1px solid #fff;box-shadow:0 6px 20px #000}
 .context-menu[hidden],.emoji-picker[hidden]{display:none}
 .context-menu button{display:block;width:100%;padding:8px 10px;border:0;text-align:left;font-size:13px}
@@ -153,6 +162,11 @@ button:hover{background:#242424}
       <textarea id="code" spellcheck="false" aria-label="Editor de código" placeholder="Escribe tu HTML aquí..." autocomplete="off" readonly></textarea>
       <div class="editor-notice" id="editorNotice">Crea un archivo en el Explorador para poder escribir.</div>
   <div class="autocomplete" id="autocomplete" role="listbox" aria-label="Sugerencias de código"></div>
+  <div class="autocomplete-example" id="autocompleteExample" role="status" aria-live="polite" hidden>
+    <strong id="autocompleteExampleTitle">Ejemplo</strong>
+    <pre id="autocompleteExampleCode"></pre>
+    <button type="button" id="insertAutocompleteExample">Insertar ejemplo</button>
+  </div>
   </div>
     </div>
   </section>
@@ -165,7 +179,7 @@ button:hover{background:#242424}
 
 <section class="floating-window explorer" id="explorerWindow">
   <div class="window-title"><span>Explorador</span><button class="close-window" aria-label="Cerrar">×</button></div>
-  <div class="window-tools"><span></span><button id="newFile">＋📁</button><button id="renameFile" disabled>RENOMBRAR</button></div>
+  <div class="window-tools"><div class="window-tool-actions"><button id="newFile" type="button" aria-label="Crear archivo" title="Crear archivo">＋📁</button><button id="renameFile" disabled>RENOMBRAR</button></div></div>
   <div class="file-list" id="fileList"><div class="empty-state">SIN ARCHIVOS DISPONIBLES</div></div>
 </section>
 
@@ -232,7 +246,7 @@ preview.addEventListener('load',()=>{
  },true);
 });
 function updatePreview(){ preview.srcdoc = code.value; $('#lineNumbers').textContent = Array.from({length:code.value.split(/\r?\n/).length},(_,i)=>i+1).join('\n'); updateHighlight(); }
-code.addEventListener('input',updatePreview); code.addEventListener('scroll',()=>$('#lineNumbers').scrollTop=code.scrollTop); updatePreview();
+code.addEventListener('input',updatePreview); code.addEventListener('paste',()=>requestAnimationFrame(updateHighlight)); code.addEventListener('scroll',()=>$('#lineNumbers').scrollTop=code.scrollTop); updatePreview();
 function escapeCode(source){return source.replace(/[&<>]/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[char]))}
 function highlightAttributes(source){
  return source.replace(/([\w:-]+)(\s*=\s*)("[^"]*"|'[^']*'|[^\s>]+)/g,(_,name,separator,value)=>'<span class="syntax-blue">'+escapeCode(name)+'</span>'+escapeCode(separator)+'<span class="syntax-red">'+escapeCode(value)+'</span>');
@@ -262,7 +276,7 @@ function highlightCode(source){
  const embedded=/(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>|$)|(<script\b[^>]*>)([\s\S]*?)(<\/script\s*>|$)/gi;let output='',lastIndex=0,match;
  while((match=embedded.exec(source))){
   output+=highlightMarkup(source.slice(lastIndex,match.index));
-  if(match[1])output+=highlightTag(match[1])+highlightStyles(match[2])(c+ear) (match[3]?highlightTag(match[3]):'');
+  if(match[1])output+=highlightTag(match[1])+highlightStyles(match[2])+(match[3]?highlightTag(match[3]):'');
   else output+=highlightTag(match[4])+highlightJavaScript(match[5])+(match[6]?highlightTag(match[6]):'');
   lastIndex=embedded.lastIndex;
  }
@@ -1054,6 +1068,160 @@ document.querySelector('[data-tab="color"]').onclick=button=>{
 };
 
 const autocomplete=$('#autocomplete');let suggestionIndex=0,suggestions=[];
+const autocompleteExample=$('#autocompleteExample');
+let exampleSuggestion=null,exampleHideTimer;
+function getSuggestionExample(language,item){
+ const name=item.label.replace(/\s+\(plantilla\)$/,'').toLowerCase();
+ if(item.label.endsWith('(plantilla)')){
+  return name.startsWith('style')
+   ?'<style>\n  .tarjeta {\n    color: #222;\n  }\n</style>'
+   :'<script>\n  document.querySelector("button").addEventListener("click", () => {\n    console.log("Listo");\n  });\n</scr'+'ipt>';
+ }
+ if(language==='html'&&item.label==='!DOCTYPE html')return '<!DOCTYPE html>\n<html lang="es">\n  <head><title>Mi página</title></head>\n  <body>Contenido</body>\n</html>';
+ if(language==='html'&&item.kind==='html-element'){
+  const examples={
+   a:'<a href="/acerca">Conoce más</a>',
+   button:'<button type="button">Guardar</button>',
+   form:'<form action="/enviar" method="post">\n  <label for="correo">Correo</label>\n  <input id="correo" name="correo" type="email">\n  <button type="submit">Enviar</button>\n</form>',
+   img:'<img src="foto.jpg" alt="Vista del paisaje">',
+   input:'<label for="nombre">Nombre</label>\n<input id="nombre" name="nombre" type="text">',
+   label:'<label for="correo">Correo electrónico</label>\n<input id="correo" name="correo" type="email">',
+   li:'<ul>\n  <li>Primer elemento</li>\n</ul>',
+   ol:'<ol>\n  <li>Primer paso</li>\n</ol>',
+   table:'<table>\n  <tr><th scope="col">Nombre</th></tr>\n  <tr><td>Ana</td></tr>\n</table>',
+   ul:'<ul>\n  <li>Primer elemento</li>\n</ul>'
+  };
+  if(examples[name])return examples[name];
+  if(['area','base','br','col','embed','hr','img','input','link','meta','source','track','wbr'].includes(name))return '<'+name+'>';
+  return '<'+name+'>Contenido</'+name+'>';
+ }
+ if(language==='html'&&item.kind==='html-attribute'){
+  const examples={
+   alt:'<img src="foto.jpg" alt="Montañas al amanecer">',
+   class:'<p class="destacado">Texto destacado</p>',
+   for:'<label for="correo">Correo</label>\n<input id="correo" type="email">',
+   href:'<a href="/contacto">Contacto</a>',
+   id:'<section id="acerca">Acerca de nosotros</section>',
+   method:'<form action="/enviar" method="post"></form>',
+   name:'<input type="email" name="correo">',
+   placeholder:'<input type="text" placeholder="Tu nombre">',
+   rows:'<textarea rows="4" name="mensaje"></textarea>',
+   src:'<img src="foto.jpg" alt="Vista del paisaje">',
+   type:'<input type="email" name="correo">',
+   value:'<input type="text" name="ciudad" value="Madrid">'
+  };
+  if(examples[name])return examples[name];
+  if(name==='async'||name==='defer')return '<script src="app.js" '+name+'></scr'+'ipt>';
+  if(['controls','autoplay','loop'].includes(name))return '<video src="demo.mp4" '+name+'></video>';
+  if(name==='checked')return '<input type="checkbox" checked>';
+  if(name==='selected')return '<option selected>Opción</option>';
+  if(name==='multiple')return '<select multiple><option>Opción</option></select>';
+  if(name==='colspan'||name==='rowspan')return '<td '+name+'="2">Dato</td>';
+  if(['disabled','hidden','readonly','required'].includes(name))return '<input '+name+'>';
+  return '<input '+name+'="ejemplo">';
+ }
+ if(language==='css'&&item.kind==='css-property')return '.tarjeta {\n  '+name+': initial;\n}';
+ if(language==='css'&&item.kind==='css-value'){
+  const property=['#fff','rgb()','rgba()','hsl()','transparent','currentcolor'].includes(name)?'color':
+   ['flex','grid','block','inline-block','none'].includes(name)?'display':
+   ['center','space-between'].includes(name)?'justify-content':
+   name==='solid'?'border-style':
+   ['100%','1rem','0','auto'].includes(name)?'width':'color';
+  return '.tarjeta {\n  '+property+': '+item.label+';\n}';
+ }
+ if(language==='js'&&item.kind==='js-member'){
+  const examples={
+   addEventListener:'document.addEventListener("click", () => console.log("Clic"));',
+   getElementById:'const boton = document.getElementById("guardar");',
+   log:'console.log("Hola");',
+   querySelector:'const boton = document.querySelector("#guardar");',
+   setItem:'localStorage.setItem("tema", "oscuro");'
+  };
+  const properties={document:['activeElement','body','documentElement','head','title'],event:['currentTarget','key','target'],localStorage:['length'],Math:['PI'],sessionStorage:['length']};
+  if(examples[item.label])return examples[item.label];
+  if(properties[item.detail.slice(0,-1)]?.includes(item.label))return 'const valor = '+item.detail+item.label+';';
+  return item.detail+item.label+'()';
+ }
+ if(language==='js'){
+  const examples={
+   async:'async function cargar() {\n  const respuesta = await fetch("/api/datos");\n  return respuesta.json();\n}',
+   await:'async function cargar() {\n  const respuesta = await fetch("/api/datos");\n  return respuesta;\n}',
+   break:'for (const elemento of elementos) {\n  if (elemento === objetivo) break;\n}',
+   case:'switch (estado) {\n  case "listo":\n    console.log("Listo");\n    break;\n  default:\n    console.log("Pendiente");\n}',
+   catch:'try {\n  guardarDatos();\n} catch (error) {\n  console.error(error);\n}',
+   class:'class Persona {\n  constructor(nombre) {\n    this.nombre = nombre;\n  }\n}',
+   continue:'for (const elemento of elementos) {\n  if (!elemento.activo) continue;\n  procesar(elemento);\n}',
+   const:'const mensaje = "Hola";',
+   delete:'delete usuario.temporal;',
+   do:'do {\n  contador++;\n} while (contador < 3);',
+   document:'const titulo = document.querySelector("h1");',
+   else:'if (activo) {\n  iniciar();\n} else {\n  detener();\n}',
+   export:'export const mensaje = "Hola";',
+   extends:'class Admin extends Usuario {\n  guardar() {\n    return super.guardar();\n  }\n}',
+   fetch:'fetch("/api/datos").then(respuesta => respuesta.json()).then(datos => console.log(datos));',
+   finally:'try {\n  guardarDatos();\n} catch (error) {\n  console.error(error);\n} finally {\n  cerrarConexion();\n}',
+   for:'for (const elemento of elementos) {\n  console.log(elemento);\n}',
+   function:'function saludar(nombre) {\n  return "Hola, " + nombre;\n}',
+   if:'if (activo) {\n  console.log("Listo");\n}',
+   import:'import { iniciar } from "./app.js";',
+   in:'if ("nombre" in usuario) {\n  console.log(usuario.nombre);\n}',
+   instanceof:'if (valor instanceof Date) {\n  console.log(valor.toISOString());\n}',
+   let:'let contador = 0;',
+   new:'const fecha = new Date();',
+   of:'for (const elemento of elementos) {\n  console.log(elemento);\n}',
+   return:'function calcular() {\n  return resultado;\n}',
+   static:'class Contador {\n  static iniciar() {\n    return new Contador();\n  }\n}',
+   switch:'switch (estado) {\n  case "listo":\n    iniciar();\n    break;\n  default:\n    detener();\n}',
+   super:'class Admin extends Usuario {\n  constructor(nombre) {\n    super(nombre);\n  }\n}',
+   this:'const usuario = { nombre: "Ana", saludar() { return this.nombre; } };',
+   throw:'throw new Error("No se pudo completar");',
+   try:'try {\n  guardarDatos();\n} catch (error) {\n  console.error(error);\n}',
+   typeof:'const tipo = typeof valor;',
+   var:'var mensaje = "Hola";',
+   void:'void guardarDatos();',
+   while:'while (contador < 3) {\n  contador++;\n}',
+   yield:'function* generarIds() {\n  yield 1;\n  yield 2;\n}'
+  };
+  if(examples[name])return examples[name];
+  return 'const resultado = '+item.label+';';
+ }
+ return item.insert;
+}
+function positionSuggestionExample(row){
+ const listRect=autocomplete.getBoundingClientRect(),rowRect=row.getBoundingClientRect();
+ const width=autocompleteExample.offsetWidth,gap=8,margin=8;
+ autocompleteExample.style.maxHeight='min(240px,calc(100vh - 16px))';
+ let left,top;
+ if(innerWidth-listRect.right>=width+gap+margin){
+  left=listRect.right+gap;
+  top=Math.max(margin,Math.min(rowRect.top,innerHeight-autocompleteExample.offsetHeight-margin));
+ }else if(listRect.left>=width+gap+margin){
+  left=listRect.left-width-gap;
+  top=Math.max(margin,Math.min(rowRect.top,innerHeight-autocompleteExample.offsetHeight-margin));
+ }else{
+  const below=innerHeight-listRect.bottom-margin-gap,above=listRect.top-margin-gap;
+  const available=Math.max(0,below,above);
+  autocompleteExample.style.maxHeight=Math.min(240,available)+'px';
+  if(below>=above)top=listRect.bottom+gap;
+  else top=listRect.top-autocompleteExample.offsetHeight-gap;
+  left=Math.max(margin,Math.min(listRect.left,innerWidth-width-margin));
+ }
+ autocompleteExample.style.left=Math.max(margin,Math.min(left,innerWidth-width-margin))+'px';
+ autocompleteExample.style.top=Math.max(margin,top)+'px';
+}
+function showSuggestionExample(item,row){
+ clearTimeout(exampleHideTimer);exampleSuggestion=item;
+ $('#autocompleteExampleTitle').textContent='Ejemplo: '+item.label;
+ $('#autocompleteExampleCode').textContent=getSuggestionExample(detectLanguage(code.value.slice(0,code.selectionStart)),item);
+ autocompleteExample.hidden=false;
+ positionSuggestionExample(row);
+}
+function scheduleHideSuggestionExample(){clearTimeout(exampleHideTimer);exampleHideTimer=setTimeout(hideSuggestionExample,180);}
+function hideSuggestionExample(){clearTimeout(exampleHideTimer);autocompleteExample.hidden=true;exampleSuggestion=null;}
+autocompleteExample.addEventListener('pointerenter',()=>clearTimeout(exampleHideTimer));
+autocompleteExample.addEventListener('pointerleave',scheduleHideSuggestionExample);
+$('#insertAutocompleteExample').addEventListener('pointerdown',event=>event.preventDefault());
+$('#insertAutocompleteExample').addEventListener('click',insertSuggestionExample);
 const elementNames=reference.html['Elementos'].map(([name])=>name.split(' ')[0]).filter(name=>!name.includes('('));
 const attributeNames=reference.html['Atributos comunes'].concat(reference.html['Atributos de elementos']).map(([name])=>name.split(' ')[0]);
 const cssNames=reference.css['Propiedades'].map(([name])=>name);
@@ -1255,7 +1423,7 @@ function hexToHsl(hex){
  return {h:hue,s:saturation*100,l:lightness*100};
 }
 function renderSuggestions(){
- autocomplete.innerHTML='';suggestions.forEach((item,index)=>{const row=document.createElement('div');row.className='autocomplete-item'+(index===suggestionIndex?' active':'');row.setAttribute('role','option');const label=document.createElement('strong');label.textContent=item.label;const detail=document.createElement('small');detail.textContent=item.detail;const note=document.createElement('small');note.className='suggestion-note';note.textContent=item.note;row.append(label,detail,note);row.onpointerdown=event=>{event.preventDefault();suggestionIndex=index;acceptSuggestion()};autocomplete.appendChild(row)});autocomplete.classList.add('open');
+ hideSuggestionExample();autocomplete.innerHTML='';suggestions.forEach((item,index)=>{const row=document.createElement('div');row.className='autocomplete-item'+(index===suggestionIndex?' active':'');row.setAttribute('role','option');const label=document.createElement('strong');label.textContent=item.label;const detail=document.createElement('small');detail.textContent=item.detail;const note=document.createElement('small');note.className='suggestion-note';note.textContent=item.note;row.append(label,detail,note);row.onpointerenter=()=>{suggestionIndex=index;autocomplete.querySelectorAll('.autocomplete-item').forEach((option,optionIndex)=>option.classList.toggle('active',optionIndex===index));showSuggestionExample(item,row)};row.onpointerleave=scheduleHideSuggestionExample;row.onpointerdown=event=>{event.preventDefault();suggestionIndex=index;acceptSuggestion()};autocomplete.appendChild(row)});autocomplete.classList.add('open');
 }
 function positionSuggestions(){
  const area=code.getBoundingClientRect(),mirror=document.createElement('div'),marker=document.createElement('span'),style=getComputedStyle(code),before=code.value.slice(0,code.selectionStart);
@@ -1265,7 +1433,7 @@ function positionSuggestions(){
  const markerRect=marker.getBoundingClientRect(),left=Math.max(8,Math.min(innerWidth-autocomplete.offsetWidth-8,markerRect.left-code.scrollLeft)),top=Math.max(8,Math.min(innerHeight-autocomplete.offsetHeight-8,markerRect.bottom-code.scrollTop));
  autocomplete.style.left=left+'px';autocomplete.style.top=top+'px';mirror.remove();
 }
-function hideSuggestions(){autocomplete.classList.remove('open');}
+function hideSuggestions(){autocomplete.classList.remove('open');hideSuggestionExample();}
 const contextMenu=$('#appContextMenu'),emojiPicker=$('#contextEmojiPicker');
 let contextTarget=null,contextDocument=document,contextRange=null,contextInputSelection=null;
 function getEditableTarget(target){
@@ -1413,15 +1581,36 @@ document.addEventListener('pointerdown',event=>{
 document.addEventListener('keydown',event=>{
  if(event.key==='Escape'){contextMenu.hidden=true;emojiPicker.hidden=true;}
 });
-function acceptSuggestion(){
+function insertCompletion(insert,caretOffset=-1,replacementStart=null){
  if(activeFile<0)return;
- const item=suggestions[suggestionIndex];if(!item)return;
  const start=code.selectionStart,before=code.value.slice(0,start),language=detectLanguage(before);
  let prefix='';if(language==='html'){prefix=before.match(/<\/([a-zA-Z][\w-]*)?$/)?.[1]||before.match(/<([a-zA-Z][\w-]*)?$/)?.[1]||before.match(/<[a-zA-Z][\w-]*\s+([\w-]*)$/)?.[1]||before.match(/(?:^|\n\s*)([a-zA-Z][\w-]*)$/)?.[1]||'';}else if(language==='css'){prefix=before.match(/(?:^|[;{]\s*)([\w-]*)$/)?.[1]||before.match(/([\w-]*)$/)?.[1]||'';}else{prefix=before.match(/[\w$]*$/)?.[0]||'';}
- const from=start-prefix.length,caretOffset=item.insert.indexOf('|'),insert=item.insert.replace('|','');
+ const from=replacementStart===null?start-prefix.length:replacementStart;
  code.setRangeText(insert,from,start,'end');
  if(caretOffset>=0)code.setSelectionRange(from+caretOffset,from+caretOffset);
  hideSuggestions();code.dispatchEvent(new Event('input',{bubbles:true}));code.focus();
+}
+function insertSuggestionExample(){
+ if(!exampleSuggestion)return;
+ const before=code.value.slice(0,code.selectionStart),language=detectLanguage(before);
+ let replacementStart=null,insert=$('#autocompleteExampleCode').textContent;
+ if(language==='html'&&['html-element','html-attribute'].includes(exampleSuggestion.kind)){
+  const tagStart=before.lastIndexOf('<');
+  if(tagStart>=0&&!before.slice(tagStart).includes('>'))replacementStart=tagStart;
+  if(exampleSuggestion.kind==='html-element'&&before.slice(tagStart).startsWith('</'))insert='</'+exampleSuggestion.label+'>';
+ }else if(language==='css'&&exampleSuggestion.kind==='css-property'){
+  insert=exampleSuggestion.label+': initial;';
+ }else if(language==='css'&&exampleSuggestion.kind==='css-value'){
+  insert=exampleSuggestion.label;
+ }else if(language==='js'&&exampleSuggestion.kind==='js-member'){
+  insert=exampleSuggestion.label;
+ }
+ insertCompletion(insert,-1,replacementStart);
+}
+function acceptSuggestion(){
+ const item=suggestions[suggestionIndex];if(!item)return;
+ const caretOffset=item.insert.indexOf('|');
+ insertCompletion(item.insert.replace('|',''),caretOffset);
 }
 code.addEventListener('input',()=>buildSuggestions());
 code.addEventListener('click',()=>buildSuggestions());
@@ -1432,7 +1621,7 @@ code.addEventListener('keydown',event=>{
  else if(event.key==='Enter'||event.key==='Tab'){event.preventDefault();acceptSuggestion();}
  else if(event.key==='Escape')hideSuggestions();
 });
-document.addEventListener('pointerdown',event=>{if(!event.target.closest('#autocomplete')&&event.target!==code)hideSuggestions()});
+document.addEventListener('pointerdown',event=>{if(!event.target.closest('#autocomplete')&&!event.target.closest('#autocompleteExample')&&event.target!==code)hideSuggestions()});
 let currentColor={h:0,s:0,l:100};
 function applyColor(hue,saturation,lightness){
  currentColor={h:(hue+360)%360,s:Math.max(0,Math.min(100,saturation)),l:Math.max(0,Math.min(100,lightness))};
